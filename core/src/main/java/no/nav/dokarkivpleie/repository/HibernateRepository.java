@@ -26,7 +26,6 @@ Changes done to the file:
 	* saveAllAndFlush
 	* merge
 	* update
-	* persistAndFlush
 	* persistAllAndFlush
 	* mergeAndFlush
 	* mergeAll
@@ -50,6 +49,14 @@ public interface HibernateRepository<T> {
 	/// @param <S>    entity type
 	/// @return entity
 	<S extends T> S persist(S entity);
+
+	/// The persistAndFlush method allows you to pass the provided entity to the `persist` method of the
+	/// underlying JPA `EntityManager` and call `flush` afterwards.
+	///
+	/// @param entity entity to persist
+	/// @param <S>    entity type
+	/// @return entity
+	<S extends T> S persistAndFlush(S entity);
 
 	/// The persistAll method allows you to pass the provided entities to the `persist` method of the
 	/// underlying JPA `EntityManager`.

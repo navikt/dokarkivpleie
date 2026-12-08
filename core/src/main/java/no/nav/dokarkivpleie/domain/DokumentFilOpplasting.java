@@ -40,10 +40,10 @@ public class DokumentFilOpplasting {
 	@Column(name = "ekstern_dokument_referanse_id", nullable = false, length = 512)
 	private String eksternDokumentReferanseId;
 
-	@Column(name = "sha256_sjekksum", nullable = false)
+	@Column(name = "sha256_sjekksum")
 	private byte[] sha256Sjekksum;
 
-	@Column(name = "crc32c_sjekksum")
+	@Column(name = "crc32c_sjekksum", nullable = false)
 	private byte[] crc32cSjekksum;
 
 	@Column(name = "media_type", nullable = false, length = 128)
@@ -88,9 +88,16 @@ public class DokumentFilOpplasting {
 	private int forsok;
 
 	public void arkivert(String kildeNavn) {
+		arkivert(null, kildeNavn);
+	}
+
+	public void arkivert(byte[] sha256, String kildeNavn) {
 		LocalDateTime naa = LocalDateTime.now();
 		this.tilstand = ARKIVERT;
 		this.datoArkivert = naa;
+		if(sha256 != null && this.sha256Sjekksum == null) {
+			this.sha256Sjekksum = sha256;
+		}
 		endret(kildeNavn, naa);
 	}
 

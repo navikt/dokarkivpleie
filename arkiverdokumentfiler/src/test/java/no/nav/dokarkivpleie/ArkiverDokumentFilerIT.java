@@ -4,15 +4,16 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import no.nav.dokarkivpleie.anticorruptionlayer.dokarkivmellomlager.InMemoryBucketStorage;
 import no.nav.dokarkivpleie.arkiverdokumentfiler.ArkiverDokumentFilerScheduler;
-import no.nav.dokarkivpleie.arkiverdokumentfiler.DokumentFilArkiverer;
 import no.nav.dokarkivpleie.config.CoreConfig;
 import no.nav.dokarkivpleie.config.DokarkivpleieProperties;
 import no.nav.dokarkivpleie.config.RepositoryConfig;
 import no.nav.dokarkivpleie.domain.DokumentFil;
 import no.nav.dokarkivpleie.domain.DokumentFilOpplasting;
 import no.nav.dokarkivpleie.domain.DokumentFilOpplastingTilstand;
+import no.nav.dokarkivpleie.domain.FilDetaljer;
 import no.nav.dokarkivpleie.repository.DokumentFilOpplastingRepository;
 import no.nav.dokarkivpleie.repository.DokumentFilRepository;
+import no.nav.dokarkivpleie.repository.FilDetaljerRepository;
 import org.apache.commons.io.IOUtils;
 import org.hibernate.Hibernate;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static no.nav.dokarkivpleie.arkiverdokumentfiler.Digest.crc32c;
+import static no.nav.dokarkivpleie.arkiverdokumentfiler.DokumentFilArkiverer.KILDE;
 import static no.nav.dokarkivpleie.domain.DokumentFilOpplastingTilstand.ARKIVERES;
 import static no.nav.dokarkivpleie.domain.DokumentFilOpplastingTilstand.ARKIVERT;
 import static no.nav.dokarkivpleie.domain.DokumentFilOpplastingTilstand.FEILET;
@@ -57,7 +59,11 @@ import static org.assertj.core.api.Assertions.within;
 @ActiveProfiles("itest")
 class ArkiverDokumentFilerIT {
 
-	public static final byte[] DOKUMENT_FIL_INNHOLD = "hei".getBytes();
+	public static final byte[] DOKUMENT_FIL_INNHOLD_1 = "hei".getBytes();
+	public static final byte[] DOKUMENT_FIL_INNHOLD_2 = "hallo".getBytes();
+	public static final byte[] DOKUMENT_FIL_INNHOLD_3 = "verden".getBytes();
+	public static final byte[] DOKUMENT_FIL_INNHOLD_4 = "java".getBytes();
+	public static final byte[] DOKUMENT_FIL_INNHOLD_5 = "hehe".getBytes();
 
 	@Autowired
 	private ArkiverDokumentFilerScheduler arkiverDokumentFilerScheduler;
@@ -78,6 +84,9 @@ class ArkiverDokumentFilerIT {
 	private DokumentFilRepository dokumentFilRepository;
 
 	@Autowired
+	private FilDetaljerRepository filDetaljerRepository;
+
+	@Autowired
 	private DokarkivpleieProperties dokarkivpleieProperties;
 
 	private TransactionTemplate transactionTemplate;
@@ -95,28 +104,53 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalLagreDokumentFiler() throws SQLException, IOException {
 		UUID dokumentFilId1 = UUID.randomUUID();
-		lagOpplastingMedFil(dokumentFilId1, DOKUMENT_FIL_INNHOLD);
-		lagOpplastingMedFil(UUID.randomUUID(), DOKUMENT_FIL_INNHOLD);
-		lagOpplastingMedFil(UUID.randomUUID(), DOKUMENT_FIL_INNHOLD);
-		lagOpplastingMedFil(UUID.randomUUID(), DOKUMENT_FIL_INNHOLD);
-		lagOpplastingMedFil(UUID.randomUUID(), DOKUMENT_FIL_INNHOLD);
-		assertThat(bucketStorage.harTemporaryHold(dokumentFilId1.toString())).isTrue();
+		lagOpplastingMedFil(dokumentFilId1, DOKUMENT_FIL_INNHOLD_1);
+		UUID dokumentFilId2 = UUID.randomUUID();
+		lagOpplastingMedFil(dokumentFilId2, DOKUMENT_FIL_INNHOLD_2);
+		UUID dokumentFilId3 = UUID.randomUUID();
+		lagOpplastingMedFil(dokumentFilId3, DOKUMENT_FIL_INNHOLD_3);
+		UUID dokumentFilId4 = UUID.randomUUID();
+		lagOpplastingMedFilUtenSha256(dokumentFilId4, DOKUMENT_FIL_INNHOLD_4);
+		UUID dokumentFilId5 = UUID.randomUUID();
+		lagOpplastingMedFilUtenSha256(dokumentFilId5, DOKUMENT_FIL_INNHOLD_5);
 
 		kjoerJobb();
 
-		DokumentFilOpplasting dokumentFilOpplasting = hentDokumentFilOpplasting(dokumentFilId1);
-		assertThat(dokumentFilOpplasting.getTilstand()).isEqualTo(ARKIVERT);
-		assertThat(dokumentFilOpplasting.getDatoArkivert()).isCloseTo(LocalDateTime.now(), within(Duration.ofMinutes(5)));
-		DokumentFil dokumentFil1 = hentDokumentFil(dokumentFilId1);
-		assertThat(IOUtils.toByteArray(dokumentFil1.getFil().getBinaryStream())).isEqualTo(DOKUMENT_FIL_INNHOLD);
-		assertThat(bucketStorage.harTemporaryHold(dokumentFilId1.toString())).isFalse();
+		assertDokumentfil(dokumentFilId1, DOKUMENT_FIL_INNHOLD_1);
+		assertDokumentfil(dokumentFilId2, DOKUMENT_FIL_INNHOLD_2);
+		assertDokumentfil(dokumentFilId3, DOKUMENT_FIL_INNHOLD_3);
+		assertDokumentfilUtenSha256(dokumentFilId4, DOKUMENT_FIL_INNHOLD_4);
+		assertDokumentfilUtenSha256(dokumentFilId5, DOKUMENT_FIL_INNHOLD_5);
 	}
 
+	private void assertDokumentfil(UUID dokumentFilId, byte[] dokumentfilInnhold) throws IOException, SQLException {
+		DokumentFilOpplasting dokumentFilOpplasting = hentDokumentFilOpplasting(dokumentFilId);
+		assertThat(dokumentFilOpplasting.getTilstand()).isEqualTo(ARKIVERT);
+		assertThat(dokumentFilOpplasting.getDatoArkivert()).isCloseTo(LocalDateTime.now(), within(Duration.ofMinutes(5)));
+		DokumentFil dokumentFil1 = hentDokumentFil(dokumentFilId);
+		assertThat(IOUtils.toByteArray(dokumentFil1.getFil().getBinaryStream())).isEqualTo(dokumentfilInnhold);
+		assertThat(bucketStorage.harTemporaryHold(dokumentFilId.toString())).isFalse();
+	}
+
+	private void assertDokumentfilUtenSha256(UUID dokumentFilId, byte[] dokumentfilInnhold) throws IOException, SQLException {
+		DokumentFilOpplasting dokumentFilOpplasting = hentDokumentFilOpplasting(dokumentFilId);
+		assertThat(dokumentFilOpplasting.getTilstand()).isEqualTo(ARKIVERT);
+		assertThat(dokumentFilOpplasting.getDatoArkivert()).isCloseTo(LocalDateTime.now(), within(Duration.ofMinutes(5)));
+		assertThat(dokumentFilOpplasting.getSha256Sjekksum()).isEqualTo(sha256(dokumentfilInnhold));
+		DokumentFil dokumentFil1 = hentDokumentFil(dokumentFilId);
+		assertThat(IOUtils.toByteArray(dokumentFil1.getFil().getBinaryStream())).isEqualTo(dokumentfilInnhold);
+		assertThat(bucketStorage.harTemporaryHold(dokumentFilId.toString())).isFalse();
+		FilDetaljer filDetaljer = hentFilDetaljer(dokumentFilId);
+		assertThat(filDetaljer.getSha256Sjekksum()).isEqualTo(sha256(dokumentfilInnhold));
+		assertThat(filDetaljer.getEndretKildeNavn()).isEqualTo(KILDE);
+		assertThat(filDetaljer.getUpdatedBy()).isEqualTo(KILDE);
+		assertThat(filDetaljer.getUpdatedDate()).isCloseTo(LocalDateTime.now(), within(Duration.ofMinutes(1)));
+	}
 
 	@Test
 	void skalArkivereAlleOpplastingerIArkiveres() {
 		List<UUID> dokumentFilIder = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-		dokumentFilIder.forEach(dokumentFilId -> lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD));
+		dokumentFilIder.forEach(dokumentFilId -> lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1));
 
 		kjoerJobb();
 
@@ -124,9 +158,9 @@ class ArkiverDokumentFilerIT {
 		dokumentFilIder.forEach(dokumentFilId -> {
 			assertThat(hentDokumentFilOpplasting(dokumentFilId).getTilstand()).isEqualTo(ARKIVERT);
 			DokumentFil dokumentFil = hentDokumentFil(dokumentFilId);
-			assertThat(dokumentFil.getOpprettetKildeNavn()).isEqualTo(DokumentFilArkiverer.KILDE);
-			assertThat(dokumentFil.getOpprettetAv()).isEqualTo(DokumentFilArkiverer.KILDE);
-			assertThat(hentFilInnhold(dokumentFilId)).isEqualTo(DOKUMENT_FIL_INNHOLD);
+			assertThat(dokumentFil.getOpprettetKildeNavn()).isEqualTo(KILDE);
+			assertThat(dokumentFil.getOpprettetAv()).isEqualTo(KILDE);
+			assertThat(hentFilInnhold(dokumentFilId)).isEqualTo(DOKUMENT_FIL_INNHOLD_1);
 		});
 	}
 
@@ -134,7 +168,7 @@ class ArkiverDokumentFilerIT {
 	@EnumSource(value = DokumentFilOpplastingTilstand.class, names = "ARKIVERES", mode = EnumSource.Mode.EXCLUDE)
 	void skalIkkeBehandleOpplastingerIAndreTilstander(DokumentFilOpplastingTilstand tilstand) {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD).tilstand(tilstand).build());
+		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1).tilstand(tilstand).build());
 
 		kjoerJobb();
 
@@ -156,7 +190,7 @@ class ArkiverDokumentFilerIT {
 	void skalBegrenseTilBatchStorrelse() {
 		int batchStorrelse = dokarkivpleieProperties.getArkiverDokumentfiler().getBatchStorrelse();
 		for (int i = 0; i < batchStorrelse + 1; i++) {
-			lagOpplastingMedFil(UUID.randomUUID(), DOKUMENT_FIL_INNHOLD);
+			lagOpplastingMedFil(UUID.randomUUID(), DOKUMENT_FIL_INNHOLD_1);
 		}
 
 		kjoerJobb();
@@ -169,7 +203,7 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalOkeForsokVedFeilVedLesing() {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD);
+		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1);
 		bucketStorage.genererLesefeil(dokumentFilId.toString());
 
 		kjoerJobb();
@@ -184,7 +218,7 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalArkivereVedNesteKjoringEtterTekniskFeil() {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD);
+		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1);
 		bucketStorage.genererLesefeil(dokumentFilId.toString());
 
 		kjoerJobb();
@@ -193,14 +227,15 @@ class ArkiverDokumentFilerIT {
 		DokumentFilOpplasting opplasting = hentDokumentFilOpplasting(dokumentFilId);
 		assertThat(opplasting.getTilstand()).isEqualTo(ARKIVERT);
 		assertThat(opplasting.getForsok()).isEqualTo(1);
-		assertThat(hentFilInnhold(dokumentFilId)).isEqualTo(DOKUMENT_FIL_INNHOLD);
+		assertThat(hentFilInnhold(dokumentFilId)).isEqualTo(DOKUMENT_FIL_INNHOLD_1);
 		assertThat(bucketStorage.harTemporaryHold(dokumentFilId.toString())).isFalse();
 	}
 
 	@Test
 	void skalOkeForsokNaarObjektManglerIBucket() {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplasting(opplasting(dokumentFilId, DOKUMENT_FIL_INNHOLD).build());
+		lagOpplasting(opplasting(dokumentFilId, DOKUMENT_FIL_INNHOLD_1).build());
+		lagFilDetaljer(dokumentFilId);
 
 		kjoerJobb();
 
@@ -214,7 +249,8 @@ class ArkiverDokumentFilerIT {
 	void skalSetteFeiletNaarMaksForsokErNaadd() {
 		int maksForsok = dokarkivpleieProperties.getArkiverDokumentfiler().getMaksForsok();
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD).forsok(maksForsok - 1).build());
+		lagFilDetaljer(dokumentFilId);
+		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1).forsok(maksForsok - 1).build());
 		bucketStorage.genererLesefeil(dokumentFilId.toString());
 
 		kjoerJobb();
@@ -228,7 +264,7 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalSetteFeiletVedUlikCrc32c() {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD)
+		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1)
 				.crc32cSjekksum(crc32c("annet innhold".getBytes()))
 				.build());
 
@@ -244,7 +280,7 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalSetteFeiletNaarAntallBytesMangler() {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD).antallBytes(null).build());
+		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1).antallBytes(null).build());
 
 		kjoerJobb();
 
@@ -257,10 +293,10 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalIkkeRulleTilbakeAndreRaderVedFeil() {
 		UUID feilendeDokumentFilId = UUID.randomUUID();
-		lagOpplastingMedFil(feilendeDokumentFilId, DOKUMENT_FIL_INNHOLD);
+		lagOpplastingMedFil(feilendeDokumentFilId, DOKUMENT_FIL_INNHOLD_1);
 		bucketStorage.genererLesefeil(feilendeDokumentFilId.toString());
 		List<UUID> dokumentFilIder = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-		dokumentFilIder.forEach(dokumentFilId -> lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD));
+		dokumentFilIder.forEach(dokumentFilId -> lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1));
 
 		kjoerJobb();
 
@@ -274,7 +310,7 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalArkivereSelvOmFjerningAvTemporaryHoldFeiler() {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD);
+		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1);
 		bucketStorage.genererFjernTemporaryHoldFeil(dokumentFilId.toString());
 
 		kjoerJobb();
@@ -282,7 +318,7 @@ class ArkiverDokumentFilerIT {
 		DokumentFilOpplasting opplasting = hentDokumentFilOpplasting(dokumentFilId);
 		assertThat(opplasting.getTilstand()).isEqualTo(ARKIVERT);
 		assertThat(opplasting.getForsok()).isZero();
-		assertThat(hentFilInnhold(dokumentFilId)).isEqualTo(DOKUMENT_FIL_INNHOLD);
+		assertThat(hentFilInnhold(dokumentFilId)).isEqualTo(DOKUMENT_FIL_INNHOLD_1);
 		assertThat(bucketStorage.harTemporaryHold(dokumentFilId.toString())).isTrue();
 	}
 
@@ -290,7 +326,7 @@ class ArkiverDokumentFilerIT {
 	void skalIkkeArkivereDobbeltNaarDokumentFilFinnes() {
 		UUID dokumentFilId = UUID.randomUUID();
 		byte[] eksisterendeInnhold = "eksisterende".getBytes();
-		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD);
+		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1);
 		lagDokumentFil(dokumentFilId, eksisterendeInnhold);
 
 		kjoerJobb();
@@ -306,7 +342,7 @@ class ArkiverDokumentFilerIT {
 	@Test
 	void skalHoppeOverRadSomErLaast() throws Exception {
 		UUID dokumentFilId = UUID.randomUUID();
-		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD);
+		lagOpplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1);
 		CountDownLatch laast = new CountDownLatch(1);
 		CountDownLatch slipp = new CountDownLatch(1);
 
@@ -338,7 +374,13 @@ class ArkiverDokumentFilerIT {
 	}
 
 	DokumentFilOpplasting lagOpplastingMedFil(UUID dokumentFilId, byte[] innhold) {
+		lagFilDetaljer(dokumentFilId);
 		return lagOpplasting(opplastingMedFil(dokumentFilId, innhold).build());
+	}
+
+	DokumentFilOpplasting lagOpplastingMedFilUtenSha256(UUID dokumentFilId, byte[] innhold) {
+		lagFilDetaljer(dokumentFilId);
+		return lagOpplasting(opplastingMedFilUtenSha256(dokumentFilId, innhold).build());
 	}
 
 	DokumentFilOpplasting.DokumentFilOpplastingBuilder opplastingMedFil(UUID dokumentFilId, byte[] innhold) {
@@ -346,13 +388,22 @@ class ArkiverDokumentFilerIT {
 		return opplasting(dokumentFilId, innhold);
 	}
 
+	DokumentFilOpplasting.DokumentFilOpplastingBuilder opplastingMedFilUtenSha256(UUID dokumentFilId, byte[] innhold) {
+		bucketStorage.leggTil(dokumentFilId.toString(), innhold);
+		return opplasting(dokumentFilId, innhold, null);
+	}
+
 	static DokumentFilOpplasting.DokumentFilOpplastingBuilder opplasting(UUID dokumentFilId, byte[] innhold) {
+		return opplasting(dokumentFilId, innhold, sha256(innhold));
+	}
+
+	static DokumentFilOpplasting.DokumentFilOpplastingBuilder opplasting(UUID dokumentFilId, byte[] innhold, byte[] sha256) {
 		return DokumentFilOpplasting.builder()
 				.dokumentFilId(dokumentFilId)
 				.eksternDokumentReferanseId(UUID.randomUUID().toString())
 				.mediaType("application/pdf")
 				.tilstand(ARKIVERES)
-				.sha256Sjekksum(sha256(innhold))
+				.sha256Sjekksum(sha256)
 				.crc32cSjekksum(crc32c(innhold))
 				.antallBytes((long) innhold.length)
 				.opprettetKildeNavn("itest")
@@ -404,6 +455,25 @@ class ArkiverDokumentFilerIT {
 			} catch (SQLException e) {
 				throw new IllegalStateException(e);
 			}
+		});
+	}
+
+	FilDetaljer hentFilDetaljer(UUID filUuid) {
+		return transactionTemplate.execute(_ ->
+				filDetaljerRepository.findByFilUuid(filUuid.toString()));
+	}
+
+	void lagFilDetaljer(UUID filUuid) {
+		transactionTemplate.executeWithoutResult(_ -> {
+			filDetaljerRepository.persist(FilDetaljer.builder()
+					.filUuid(filUuid.toString())
+					.dokumentInfoId(1L)
+					.filtype("PDF")
+					.variantFormat("ARKIV")
+					.opprettetKildeNavn("itest")
+					.createdBy("itest")
+					.createdDate(LocalDateTime.now())
+					.build());
 		});
 	}
 
