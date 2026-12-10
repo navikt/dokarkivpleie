@@ -245,7 +245,8 @@ public class Skass001ITest {
 
 		merkSakerBevaringstidPassertScheduler.kjoerPeriodiskJobb();
 
-		verify(4, getRequestedFor(urlPathEqualTo("/dvh")));
+		// Har endret til exponential backoff med totalt 6 forsøk inkl. første kall
+		verify(6, getRequestedFor(urlPathEqualTo("/dvh")));
 	}
 
 	@Test
