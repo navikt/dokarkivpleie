@@ -16,11 +16,20 @@ public class HibernateRepositoryImpl<T> implements HibernateRepository<T> {
 		this.entityManager = entityManager;
 	}
 
+	@Override
 	public <S extends T> S persist(S entity) {
 		entityManager.persist(entity);
 		return entity;
 	}
 
+	@Override
+	public <S extends T> S persistAndFlush(S entity) {
+		persist(entity);
+		entityManager.flush();
+		return entity;
+	}
+
+	@Override
 	public <S extends T> List<S> persistAll(Iterable<S> entities) {
 		List<S> result = new ArrayList<>();
 		for(S entity : entities) {

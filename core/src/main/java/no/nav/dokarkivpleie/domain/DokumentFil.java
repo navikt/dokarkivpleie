@@ -67,7 +67,7 @@ public class DokumentFil {
 
 	@Version
 	@Column(name = "versjon", nullable = false)
-	private long versjon;
+	private Long versjon;
 
 	@Column(name = "opprettet_kilde_navn", nullable = false, length = 40)
 	private String opprettetKildeNavn;

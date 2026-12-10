@@ -1,13 +1,14 @@
 package no.nav.dokarkivpleie.arkiverdokumentfiler;
 
-import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import no.nav.dokarkivpleie.bucket.DokarkivmellomlagerConsumer;
 import no.nav.dokarkivpleie.bucket.DokarkivmellomlagerTechnicalException;
 import no.nav.dokarkivpleie.domain.DokumentFil;
 import no.nav.dokarkivpleie.domain.DokumentFilOpplasting;
+import no.nav.dokarkivpleie.domain.FilDetaljer;
 import no.nav.dokarkivpleie.repository.DokumentFilOpplastingRepository;
 import no.nav.dokarkivpleie.repository.DokumentFilRepository;
+import no.nav.dokarkivpleie.repository.FilDetaljerRepository;
 import org.hibernate.Hibernate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -36,18 +37,18 @@ public class DokumentFilArkiverer {
 	public static final String KILDE = "teamdokumenthandtering:dokarkivpleie";
 
 	private final DokumentFilOpplastingRepository dokumentFilOpplastingRepository;
+	private final FilDetaljerRepository filDetaljerRepository;
 	private final DokumentFilRepository dokumentFilRepository;
 	private final DokarkivmellomlagerConsumer dokarkivmellomlagerConsumer;
-	private final EntityManager entityManager;
 
 	DokumentFilArkiverer(DokumentFilOpplastingRepository dokumentFilOpplastingRepository,
 						 DokumentFilRepository dokumentFilRepository,
 						 DokarkivmellomlagerConsumer dokarkivmellomlagerConsumer,
-						 EntityManager entityManager) {
+						 FilDetaljerRepository filDetaljerRepository) {
 		this.dokumentFilOpplastingRepository = dokumentFilOpplastingRepository;
 		this.dokumentFilRepository = dokumentFilRepository;
 		this.dokarkivmellomlagerConsumer = dokarkivmellomlagerConsumer;
-		this.entityManager = entityManager;
+		this.filDetaljerRepository = filDetaljerRepository;
 	}
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW, timeoutString = "${dokarkivpleie.arkiverdokumentfiler.transaksjon-timeout}")
@@ -64,6 +65,10 @@ public class DokumentFilArkiverer {
 			return ALLEREDE_ARKIVERT;
 		}
 
+		if (!filDetaljerRepository.existsByFilUuid(dokumentFilId.toString())) {
+			throw new DokumentFilIntegritetException("dokumentFilId=%s finnes ikke i FilDetaljer".formatted(dokumentFilId));
+		}
+
 		if (opplasting.getAntallBytes() == null) {
 			throw new DokumentFilIntegritetException("antallBytes mangler for dokumentFilId=%s".formatted(dokumentFilId));
 		}
@@ -72,17 +77,30 @@ public class DokumentFilArkiverer {
 		try (CheckedInputStream crc32cStream = dokarkivmellomlagerConsumer.hentDokument(dokumentFilId, opplasting.getCrc32cSjekksum());
 			 DigestInputStream stream = new DigestInputStream(crc32cStream, sha256)) {
 
-			DokumentFil dokumentFil = lagDokumentFil(opplasting, stream);
-			dokumentFilRepository.persist(dokumentFil);
-			entityManager.flush();
+			DokumentFil dokumentFil = opprettNyDokumentFil(opplasting, stream);
+			byte[] sha256Digest = sha256.digest();
+			oppdaterFilDetaljer(dokumentFilId, opplasting, sha256Digest);
 
 			validerSjekksum("CRC32C", dokumentFilId, opplasting.getCrc32cSjekksum(), crc32c(crc32cStream));
 
-			opplasting.arkivert(KILDE);
+			opplasting.arkivert(sha256Digest, KILDE);
 			log.info("Arkiverte dokumentFilId={} som dokumentFil med id={}", dokumentFilId, dokumentFil.getDokumentFilId());
 			return ARKIVERT;
 		} catch (IOException e) {
 			throw new DokarkivmellomlagerTechnicalException("Lesing av dokumentFilId=%s fra dokarkivmellomlager feilet".formatted(dokumentFilId), e);
+		}
+	}
+
+	private DokumentFil opprettNyDokumentFil(DokumentFilOpplasting opplasting, DigestInputStream stream) {
+		DokumentFil dokumentFil = lagDokumentFil(opplasting, stream);
+		dokumentFilRepository.persistAndFlush(dokumentFil);
+		return dokumentFil;
+	}
+
+	private void oppdaterFilDetaljer(UUID dokumentFilId, DokumentFilOpplasting opplasting, byte[] sha256) {
+		if (opplasting.getSha256Sjekksum() == null) {
+			FilDetaljer filDetaljer = filDetaljerRepository.findByFilUuid(dokumentFilId.toString());
+			filDetaljer.arkiver(sha256, KILDE);
 		}
 	}
 

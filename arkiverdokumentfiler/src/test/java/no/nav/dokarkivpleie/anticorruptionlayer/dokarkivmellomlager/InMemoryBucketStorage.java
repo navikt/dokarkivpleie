@@ -28,7 +28,11 @@ public class InMemoryBucketStorage implements BucketStorage {
 	}
 
 	public boolean harTemporaryHold(String objektnavn) {
-		return objekter.get(objektnavn).temporaryHold();
+		Objekt objekt = objekter.get(objektnavn);
+		if(objekt == null) {
+			return false;
+		}
+		return objekt.temporaryHold();
 	}
 
 	/// Neste kall til [#lesObjekt] for objektet kaster [DokarkivmellomlagerTechnicalException].
