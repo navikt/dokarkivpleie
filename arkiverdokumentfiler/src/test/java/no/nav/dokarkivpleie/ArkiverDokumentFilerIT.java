@@ -267,6 +267,7 @@ class ArkiverDokumentFilerIT {
 		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1)
 				.crc32cSjekksum(crc32c("annet innhold".getBytes()))
 				.build());
+		lagFilDetaljer(dokumentFilId);
 
 		kjoerJobb();
 
@@ -281,6 +282,7 @@ class ArkiverDokumentFilerIT {
 	void skalSetteFeiletNaarAntallBytesMangler() {
 		UUID dokumentFilId = UUID.randomUUID();
 		lagOpplasting(opplastingMedFil(dokumentFilId, DOKUMENT_FIL_INNHOLD_1).antallBytes(null).build());
+		lagFilDetaljer(dokumentFilId);
 
 		kjoerJobb();
 
