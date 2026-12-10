@@ -31,7 +31,8 @@ public class DatavarehusConsumer {
 				.build();
 	}
 
-	@Retryable(value = {DatavarehusTechnicalException.class, RestClientException.class}, delayString = "${dvh.retry.delay:1000}")
+	@Retryable(value = {DatavarehusTechnicalException.class, RestClientException.class},
+			delayString = "${dvh.retry.delay:1000}", multiplier = 2, maxDelay = 10_000, maxRetries = 5)
 	public DatavarehusResponse hentAlleAdministrativeEnheter() {
 		return restClient.get()
 				.uri(uriBuilder -> UriComponentsBuilder.fromUri(uriBuilder.build())
